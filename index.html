@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Gerador de Orçamentos — Integrada Neuropsicologia</title>
+
+  <!-- Tailwind (sem SRI pra evitar CORS chatos) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    :root{
+      /* Tema claro */
+      --bg:#f8fafc;            /* slate-50 */
+      --card:#ffffff;          /* white */
+      --line:#e5e7eb;          /* gray-200 */
+      --text:#0f172a;          /* slate-900 */
+      --muted:#475569;         /* slate-600 */
+      --input:#ffffff;         /* white */
+      --input-line:#cbd5e1;    /* slate-300 */
+      --primary:#6d28d9;       /* violet-700 */
+      --primary-ink:#ffffff;
+      --soft:#eef2ff;          /* indigo-50 */
+    }
+
+    html,body{height:100%}
+    body { font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial; background:var(--bg); color:var(--text); }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:16px; box-shadow: 0 10px 30px rgba(2,6,23,.06); }
+    .input, select, textarea {
+      background:var(--input); border:1px solid var(--input-line); border-radius:12px; padding:.65rem .8rem; width:100%; color:var(--text);
+      transition:border-color .2s, box-shadow .2s;
+    }
+    .input:focus, select:focus, textarea:focus{ outline:none; border-color:#818cf8; box-shadow:0 0 0 3px rgba(129,140,248,.25); }
+    label { color:var(--muted); font-size:.9rem; }
+    .btn { display:inline-flex; align-items:center; gap:.5rem; padding:.65rem .9rem; border-radius:12px; border:1px solid var(--line); background:#f1f5f9; color:#0f172a; transition:filter .2s, transform .02s; }
+    .btn:hover { filter:brightness(0.98); }
+    .btn:active{ transform:translateY(1px); }
+    .btn[disabled]{ opacity:.6; cursor:not-allowed; }
+    .btn-primary { background:var(--primary); border-color:var(--primary); color:var(--primary-ink); }
+    .btn-primary:hover { filter:brightness(1.05); }
+    .tag { font-size:.75rem; padding:.15rem .5rem; border-radius:999px; background:var(--soft); border:1px solid #c7d2fe; color:#3730a3;}
+    .modal { position:fixed; inset:0; background:rgba(15,23,42,.45); display:none; align-items:center; justify-content:center; padding:1rem; z-index:40; }
+    .toast { position:fixed; right:1rem; top:1rem; background:#111827; border:1px solid #1f2937; color:#e5e7eb; padding:.7rem 1rem; border-radius:12px; display:none; z-index:50; }
+    .muted { color:var(--muted); }
+    .row{ display:grid; gap:1rem; grid-template-columns: 1fr; }
+    @media (min-width: 768px){ .row{ grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  </style>
+</head>
+<body class="min-h-screen">
+  <div class="toast" id="toast"></div>
+
+  <header class="max-w-5xl mx-auto px-4 py-6">
+    <h1 class="text-2xl font-semibold">Gerador de Orçamentos</h1>
+    <p class="muted">Selecione serviço e profissional, cadastre o paciente e gere um PDF bonito e organizado.</p>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 pb-16 grid md:grid-cols-3 gap-6">
+    <!-- Paciente -->
+    <section class="card p-5 md:col-span-1">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-semibold">Paciente</h2>
+        <span class="tag" id="pacienteStatus">não salvo</span>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label for="p_nome">Nome completo</label>
+          <input id="p_nome" type="text" class="input" placeholder="Ex.: Maria Souza"/>
+        </div>
+        <div>
+          <label for="p_cpf">CPF</label>
+          <input id="p_cpf" type="text" class="input" placeholder="000.000.000-00"/>
+        </div>
+        <div>
+          <label for="p_email">E-mail</label>
+          <input id="p_email" type="email" class="input" placeholder="email@exemplo.com"/>
+        </div>
+        <button id="btnSalvarPaciente" class="btn w-full"><i class="fa-regular fa-floppy-disk"></i>Salvar/Atualizar paciente</button>
+      </div>
+    </section>
+
+    <!-- Serviço / Profissional -->
+    <section class="card p-5 md:col-span-2">
+      <h2 class="text-lg font-semibold mb-3">Serviço & Profissional</h2>
+      <div class="grid md:grid-cols-2 gap-4">
+        <div>
+          <label for="s_id">Serviço</label>
+          <div class="flex gap-2">
+            <select id="s_id" class="input"></select>
+            <button class="btn" id="btnNovoServico"><i class="fa-solid fa-plus"></i>Novo</button>
+          </div>
+          <p class="text-sm muted mt-2" id="s_desc">—</p>
+        </div>
+        <div>
+          <label for="pr_id">Profissional</label>
+          <div class="flex gap-2">
+            <select id="pr_id" class="input"></select>
+            <button class="btn" id="btnNovoProf"><i class="fa-solid fa-plus"></i>Novo</button>
+          </div>
+          <p class="text-sm muted mt-2" id="pr_reg">—</p>
+        </div>
+      </div>
+
+      <div class="row mt-4">
+        <div>
+          <label for="s_valor">Valor do serviço</label>
+          <input id="s_valor" class="input" type="text" disabled/>
+        </div>
+        <div>
+          <label for="s_descnt">Desconto (R$)</label>
+          <input id="s_descnt" class="input" type="number" min="0" step="0.01" value="0"/>
+        </div>
+        <div>
+          <label for="s_total">Total</label>
+          <input id="s_total" class="input" type="text" disabled/>
+        </div>
+      </div>
+
+      <div class="mt-4">
+        <label for="obs">Observações</label>
+        <textarea id="obs" class="input" rows="3" placeholder="Condições, formas de pagamento, observações..."></textarea>
+      </div>
+
+      <div class="mt-6 flex items-center gap-3">
+        <button id="btnGerar" class="btn btn-primary"><i class="fa-regular fa-file-pdf"></i>Gerar PDF</button>
+        <a id="linkPdf" href="#" target="_blank" class="hidden btn">Abrir PDF</a>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Novo Serviço -->
+  <div class="modal" id="modalServico">
+    <div class="card p-5 w-full max-w-lg">
+      <h3 class="text-lg font-semibold mb-3">Cadastrar novo serviço</h3>
+      <div class="space-y-3">
+        <div><label for="m_s_nome">Nome do serviço</label><input id="m_s_nome" class="input" type="text" placeholder="Ex.: Avaliação Neuropsicológica Adulto"/></div>
+        <div><label for="m_s_valor">Valor (R$)</label><input id="m_s_valor" class="input" type="number" min="0" step="0.01" placeholder="Ex.: 1800"/></div>
+        <div><label for="m_s_desc">Descrição</label><textarea id="m_s_desc" class="input" rows="3" placeholder="Breve descrição..."></textarea></div>
+        <div class="flex gap-2 justify-end">
+          <button class="btn" data-close="#modalServico">Cancelar</button>
+          <button class="btn btn-primary" id="m_s_salvar">Salvar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Novo Profissional -->
+  <div class="modal" id="modalProf">
+    <div class="card p-5 w-full max-w-lg">
+      <h3 class="text-lg font-semibold mb-3">Cadastrar novo profissional</h3>
+      <div class="space-y-3">
+        <div><label for="m_p_nome">Nome</label><input id="m_p_nome" class="input" type="text" placeholder="Ex.: Carla Luciana"/></div>
+        <div><label for="m_p_reg">Registro profissional</label><input id="m_p_reg" class="input" type="text" placeholder="Ex.: CRP 00/00000"/></div>
+        <div class="flex gap-2 justify-end">
+          <button class="btn" data-close="#modalProf">Cancelar</button>
+          <button class="btn btn-primary" id="m_p_salvar">Salvar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Icons (Font Awesome) -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+
+  <script>
+  document.addEventListener('DOMContentLoaded', () => {
+    'use strict';
+
+    // ============ CONFIG ============
+    // Use seu endpoint publicado. Se quiser, mantenha o seu já colado.
+    const API_URL = 'https://script.google.com/macros/s/AKfycbzh6jRt_cEMLqPs8Ijhka4AUF5WUfp05KoVatox7kRMUxQvFsv1Rm4_uaxDV4wOTZ1X/exec';
+
+    const state = {
+      pacientes: [],
+      servicos: [],
+      profissionais: [],
+      pacienteId: null,
+    };
+
+    // ============ UTIL ============
+    const $ = sel => document.querySelector(sel);
+    const fmtBRL = v => Number(v||0).toLocaleString('pt-BR', { style:'currency', currency:'BRL' });
+    const toast = (msg, ms=2200) => {
+      const t = $('#toast'); t.textContent = msg; t.style.display='block';
+      setTimeout(()=> t.style.display='none', ms);
+    };
+    const onlyDigits = s => String(s||'').replace(/\D+/g,'');
+
+    function validaCPF(cpf){
+      cpf = onlyDigits(cpf);
+      if (!cpf || cpf.length !== 11) return false;
+      if (/^(\d)\1+$/.test(cpf)) return false;
+      const calc = (base) => {
+        let sum=0, factor = base.length+1;
+        for (let i=0;i<base.length;i++) sum += Number(base[i])* (factor--);
+        const mod = sum % 11;
+        return (mod < 2) ? 0 : 11 - mod;
+      };
+      const dig1 = calc(cpf.slice(0,9));
+      const dig2 = calc(cpf.slice(0,9)+dig1);
+      return cpf.endsWith(String(dig1)+String(dig2));
+    }
+
+    const post = async (action, payload={}) => {
+      try{
+        const res = await fetch(API_URL, {
+          method:'POST',
+          headers:{ 'Content-Type':'application/json' },
+          body: JSON.stringify({ action, ...payload })
+        });
+        if(!res.ok){ throw new Error('HTTP '+res.status); }
+        return await res.json();
+      }catch(err){
+        console.error('fetch error', err);
+        toast('Falha de comunicação com o servidor');
+        return { ok:false, error:String(err) };
+      }
+    };
+
+    // ============ BOOT ============
+    async function boot(){
+      if(!API_URL || API_URL.includes('COLE_AQUI')){
+        toast('Defina a API_URL do Apps Script');
+        return;
+      }
+      const data = await post('bootstrap');
+      if(!data.ok){ console.error(data.error); toast('Erro ao iniciar'); return; }
+      state.servicos = data.servicos || [];
+      state.profissionais = data.profissionais || [];
+      state.pacientes = data.pacientes || [];
+      fillServicos();
+      fillProfissionais();
+      bindServicoChange();
+      bindProfChange();
+      calcTotal();
+    }
+
+    function fillServicos(){
+      const sel = $('#s_id'); sel.innerHTML = '';
+      state.servicos.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s.id; opt.textContent = s.nome;
+        sel.appendChild(opt);
+      });
+      if (state.servicos[0]) sel.value = state.servicos[0].id;
+      updateServicoInfo();
+    }
+
+    function fillProfissionais(){
+      const sel = $('#pr_id'); sel.innerHTML = '';
+      state.profissionais.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.id; opt.textContent = p.nome;
+        sel.appendChild(opt);
+      });
+      if (state.profissionais[0]) sel.value = state.profissionais[0].id;
+      updateProfInfo();
+    }
+
+    function bindServicoChange(){
+      $('#s_id').addEventListener('change', updateServicoInfo);
+      $('#s_descnt').addEventListener('input', calcTotal);
+    }
+    function bindProfChange(){
+      $('#pr_id').addEventListener('change', updateProfInfo);
+    }
+
+    function getServicoSel(){
+      const id = $('#s_id').value;
+      return state.servicos.find(x => x.id === id);
+    }
+    function getProfSel(){
+      const id = $('#pr_id').value;
+      return state.profissionais.find(x => x.id === id);
+    }
+
+    function updateServicoInfo(){
+      const s = getServicoSel();
+      $('#s_desc').textContent = s?.descricao || '—';
+      $('#s_valor').value = s ? fmtBRL(s.valor) : '—';
+      calcTotal();
+    }
+
+    function updateProfInfo(){
+      const p = getProfSel();
+      $('#pr_reg').textContent = p?.registro || '—';
+    }
+
+    function calcTotal(){
+      const s = getServicoSel();
+      const val = s ? Number(s.valor||0) : 0;
+      const desc = Number($('#s_descnt').value || 0);
+      const tot = Math.max(0, val - (isNaN(desc)?0:desc));
+      $('#s_total').value = fmtBRL(tot);
+    }
+
+    // ============ PACIENTE ============
+    $('#btnSalvarPaciente').addEventListener('click', async () => {
+      const nome = $('#p_nome').value.trim();
+      const cpf  = $('#p_cpf').value.trim();
+      const email= $('#p_email').value.trim();
+
+      if(!nome) return toast('Informe o nome do paciente');
+      if(cpf && !validaCPF(cpf)) return toast('CPF inválido');
+
+      const r = await post('addpatient', { nome, cpf, email });
+      if(!r.ok) return; // toast já foi mostrado no post()
+      state.pacientes.push(r.patient);
+      state.pacienteId = r.patient.id;
+      $('#pacienteStatus').textContent = 'salvo';
+      toast('Paciente salvo!');
+    });
+
+    // ============ MODALS ============
+    const open = sel => { const el=$(sel); if(el) el.style.display='flex'; };
+    const close = sel => { const el=$(sel); if(el) el.style.display='none'; };
+    document.body.addEventListener('click', e => {
+      const c = e.target.getAttribute('data-close');
+      if (c) close(c);
+      if (e.target.classList.contains('modal')) e.target.style.display='none';
+    });
+    $('#btnNovoServico').addEventListener('click', ()=> open('#modalServico'));
+    $('#btnNovoProf').addEventListener('click', ()=> open('#modalProf'));
+
+    // Salvar novo serviço
+    $('#m_s_salvar').addEventListener('click', async () => {
+      const nome = $('#m_s_nome').value.trim();
+      const valor= Number($('#m_s_valor').value || 0);
+      const descricao = $('#m_s_desc').value.trim();
+      if(!nome) return toast('Informe o nome do serviço');
+      const r = await post('addservice', { nome, valor, descricao });
+      if(!r.ok) return;
+      state.servicos.push(r.service);
+      fillServicos();
+      $('#s_id').value = r.service.id;
+      updateServicoInfo();
+      close('#modalServico');
+      toast('Serviço cadastrado!');
+      $('#m_s_nome').value=''; $('#m_s_valor').value=''; $('#m_s_desc').value='';
+    });
+
+    // Salvar novo profissional
+    $('#m_p_salvar').addEventListener('click', async () => {
+      const nome = $('#m_p_nome').value.trim();
+      const registro= $('#m_p_reg').value.trim();
+      if(!nome) return toast('Informe o nome do profissional');
+      const r = await post('addprofessional', { nome, registro });
+      if(!r.ok) return;
+      state.profissionais.push(r.professional);
+      fillProfissionais();
+      $('#pr_id').value = r.professional.id;
+      updateProfInfo();
+      close('#modalProf');
+      toast('Profissional cadastrado!');
+      $('#m_p_nome').value=''; $('#m_p_reg').value='';
+    });
+
+    // ============ GERAR PDF ============
+    $('#btnGerar').addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget; btn.disabled = true; btn.setAttribute('aria-busy','true');
+      try{
+        if(!state.pacienteId){ toast('Salve o paciente antes de gerar o PDF'); return; }
+        const service = getServicoSel();
+        const prof = getProfSel();
+        if(!service){ toast('Selecione um serviço'); return; }
+        if(!prof){ toast('Selecione um profissional'); return; }
+
+        const desconto = Number($('#s_descnt').value || 0);
+        const observacoes = $('#obs').value.trim();
+
+        const r = await post('createquote', {
+          patient_id: state.pacienteId,
+          professional_id: prof.id,
+          service_id: service.id,
+          desconto, observacoes
+        });
+        if(!r.ok) return;
+
+        $('#linkPdf').href = r.pdf_url;
+        $('#linkPdf').classList.remove('hidden');
+        window.open(r.pdf_url, '_blank');
+        toast('PDF pronto!');
+      } finally {
+        btn.disabled = false; btn.removeAttribute('aria-busy');
+      }
+    });
+
+    // ============ INIT ============
+    boot();
+  });
+  </script>
+</body>
+</html>
